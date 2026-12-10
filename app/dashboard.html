@@ -1,0 +1,576 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rate Limiter Dashboard</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: Arial, sans-serif;
+        }
+
+        body {
+            background: #f3f4f6;
+            color: #1f2937;
+            padding: 30px;
+        }
+
+        .container {
+            max-width: 950px;
+            margin: auto;
+        }
+
+        header {
+            margin-bottom: 25px;
+        }
+
+        header h1 {
+            font-size: 28px;
+            margin-bottom: 8px;
+        }
+
+        header p {
+            color: #6b7280;
+        }
+
+        .panel {
+            background: white;
+            padding: 24px;
+            border-radius: 12px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 8px #0000000d;
+        }
+
+        .form-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 18px;
+            margin-top: 20px;
+        }
+
+        label {
+            display: block;
+            font-weight: bold;
+            margin-bottom: 8px;
+        }
+
+        input, select {
+            width: 100%;
+            padding: 11px;
+            border: 1px solid #d1d5db;
+            border-radius: 7px;
+            font-size: 14px;
+        }
+
+        input:read-only {
+            background: #f3f4f6;
+        }
+
+        button {
+            width: 100%;
+            padding: 14px;
+            margin-top: 22px;
+            background: #2563eb;
+            color: white;
+            border: none;
+            border-radius: 7px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        button:disabled {
+            background: #9ca3af;
+            cursor: not-allowed;
+        }
+
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 15px;
+        }
+
+        .stat-card {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 2px 8px #0000000d;
+        }
+
+        .stat-card p {
+            color: #6b7280;
+            font-size: 13px;
+            margin-bottom: 12px;
+        }
+
+        .stat-card h2 {
+            font-size: 27px;
+        }
+
+        .success {
+            color: #16a34a;
+        }
+
+        .rejected {
+            color: #dc2626;
+        }
+
+        .bar {
+            display: flex;
+            height: 20px;
+            overflow: hidden;
+            border-radius: 20px;
+            background: #e5e7eb;
+            margin: 18px 0;
+        }
+
+        #successBar {
+            background: #16a34a;
+            width: 0%;
+        }
+
+        #rejectedBar {
+            background: #dc2626;
+            width: 0%;
+        }
+
+        .message {
+            margin-top: 15px;
+            color: #4b5563;
+            line-height: 1.6;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+
+        .hint {
+            font-size: 12px;
+            color: #6b7280;
+            margin-top: 6px;
+        }
+
+        @media (max-width: 650px) {
+            body {
+                padding: 15px;
+            }
+
+            .form-grid, .stats {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+    </style>
+</head>
+
+<body>
+<div class="container">
+
+    <header>
+        <h1>Rate Limiter Dashboard</h1>
+        <p>Redis-based API concurrency testing</p>
+    </header>
+
+    <!-- Test Configuration -->
+    <section class="panel">
+        <h2>Test Configuration</h2>
+
+        <div class="form-grid">
+
+            <div>
+                <label for="userId">Select User</label>
+                <select id="userId">
+                    <option value="user_101">User 101</option>
+                    <option value="user_102">User 102</option>
+                    <option value="user_103">User 103</option>
+                    <option value="user_104">User 104</option>
+                    <option value="user_105">User 105</option>
+                </select>
+            </div>
+
+            <div>
+                <label for="totalRequests">Total Requests</label>
+                <input id="totalRequests" type="number"
+                       value="100" min="1" max="500">
+            </div>
+
+            <div>
+                <label for="rateLimit">Rate Limit</label>
+                <input id="rateLimit" type="number"
+                       value="10" min="1" max="10000">
+            </div>
+
+            <div>
+                <label for="windowSeconds">Window (seconds)</label>
+                <input id="windowSeconds" type="number"
+                       value="60" min="1" max="86400">
+            </div>
+
+            <div>
+                <label for="algorithm">Algorithm</label>
+                <select id="algorithm">
+                    <option value="fixed_window">Fixed Window</option>
+                    <option value="token_bucket">Token Bucket</option>
+                </select>
+            </div>
+
+            <div>
+                <label for="userKey">User API Key</label>
+                <input id="userKey" type="text"
+                       value="demo-user-101-key" readonly>
+                <p class="hint">Automatically selected for the user.</p>
+            </div>
+
+            <div style="grid-column: 1 / -1;">
+                <label for="adminKey">Admin API Key</label>
+                <input id="adminKey" type="password"
+                       value="demo-admin-key">
+            </div>
+
+        </div>
+
+        <button id="runButton" onclick="runTest()">
+            Run Concurrency Test
+        </button>
+
+        <p id="message" class="message">
+            Configure your test and click Run.
+        </p>
+    </section>
+
+    <!-- Statistics -->
+    <section class="stats">
+
+        <div class="stat-card">
+            <p>Total Requests</p>
+            <h2 id="totalResult">0</h2>
+        </div>
+
+        <div class="stat-card">
+            <p>Successful (200)</p>
+            <h2 class="success" id="successResult">0</h2>
+        </div>
+
+        <div class="stat-card">
+            <p>Rejected (429)</p>
+            <h2 class="rejected" id="rejectedResult">0</h2>
+        </div>
+
+        <div class="stat-card">
+            <p>Execution Time</p>
+            <h2 id="timeResult">0 ms</h2>
+        </div>
+
+    </section>
+
+    <!-- Results -->
+    <section class="panel" style="margin-top: 20px;">
+        <h2>Request Results</h2>
+
+        <div class="bar">
+            <div id="successBar"></div>
+            <div id="rejectedBar"></div>
+        </div>
+
+        <p id="summary" class="message">
+            Results will appear here after testing.
+        </p>
+    </section>
+
+</div>
+
+<script>
+
+    // User ID and API key mapping
+    const userApiKeys = {
+        user_101: "demo-user-101-key",
+        user_102: "demo-user-102-key",
+        user_103: "demo-user-103-key",
+        user_104: "demo-user-104-key",
+        user_105: "demo-user-105-key"
+    };
+
+    // Automatically update API key when user changes
+    document.getElementById("userId").addEventListener("change", function () {
+        document.getElementById("userKey").value =
+            userApiKeys[this.value] || "";
+    });
+
+
+    // Read API response safely
+    async function readResponse(response) {
+        const text = await response.text();
+
+        try {
+            return JSON.parse(text);
+        } catch {
+            return { detail: text };
+        }
+    }
+
+
+    // Main concurrency test
+    async function runTest() {
+
+        const button = document.getElementById("runButton");
+        const message = document.getElementById("message");
+
+        const userId = document.getElementById("userId").value;
+        const total = Number(document.getElementById("totalRequests").value);
+        const limit = Number(document.getElementById("rateLimit").value);
+        const windowSeconds = Number(
+            document.getElementById("windowSeconds").value
+        );
+        const algorithm = document.getElementById("algorithm").value;
+
+        const userKey = document.getElementById("userKey").value.trim();
+        const adminKey = document.getElementById("adminKey").value.trim();
+
+        // Validate input
+        if (
+            !userId || !userKey || !adminKey ||
+            !Number.isInteger(total) || total < 1 || total > 500 ||
+            !Number.isInteger(limit) || limit < 1 || limit > 10000 ||
+            !Number.isInteger(windowSeconds) ||
+            windowSeconds < 1 || windowSeconds > 86400
+        ) {
+            message.textContent = "Please enter valid test values.";
+            return;
+        }
+
+        if (userApiKeys[userId] !== userKey) {
+            message.textContent = "User ID and API key do not match.";
+            return;
+        }
+
+        button.disabled = true;
+        button.textContent = "Running test...";
+
+        // Reset previous dashboard values
+        document.getElementById("totalResult").textContent = "0";
+        document.getElementById("successResult").textContent = "0";
+        document.getElementById("rejectedResult").textContent = "0";
+        document.getElementById("timeResult").textContent = "0 ms";
+        document.getElementById("successBar").style.width = "0%";
+        document.getElementById("rejectedBar").style.width = "0%";
+
+        try {
+
+            // STEP 1: Update rate limit configuration
+            message.textContent = "Step 1: Updating configuration...";
+
+            const configResponse = await fetch("/api/config", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-API-Key": adminKey
+                },
+                body: JSON.stringify({
+                    user_id: userId,
+                    limit: limit,
+                    window_seconds: windowSeconds,
+                    algorithm: algorithm
+                })
+            });
+
+            const configData = await readResponse(configResponse);
+
+            if (!configResponse.ok) {
+                throw new Error(
+                    "Configuration failed: HTTP " +
+                    configResponse.status + " - " +
+                    JSON.stringify(configData)
+                );
+            }
+
+
+            // STEP 2: Reset previous algorithm state
+            message.textContent = "Step 2: Resetting Redis state...";
+
+            const resetResponse = await fetch(
+                `/api/test/reset/${encodeURIComponent(userId)}`,
+                {
+                    method: "POST",
+                    headers: {
+                        "X-API-Key": adminKey
+                    }
+                }
+            );
+
+            const resetData = await readResponse(resetResponse);
+
+            if (!resetResponse.ok) {
+                throw new Error(
+                    "Reset failed: HTTP " +
+                    resetResponse.status + " - " +
+                    JSON.stringify(resetData)
+                );
+            }
+
+
+            // STEP 3: Verify authenticated user and saved configuration
+            message.textContent = "Step 3: Verifying user and configuration...";
+
+            const statusResponse = await fetch("/api/status", {
+                method: "GET",
+                headers: {
+                    "X-API-Key": userKey
+                }
+            });
+
+            const statusData = await readResponse(statusResponse);
+
+            if (!statusResponse.ok) {
+                throw new Error(
+                    "User verification failed: HTTP " +
+                    statusResponse.status + " - " +
+                    JSON.stringify(statusData)
+                );
+            }
+
+            if (statusData.user_id !== userId) {
+                throw new Error(
+                    "User mismatch! Selected: " + userId +
+                    ", API authenticated: " + statusData.user_id
+                );
+            }
+
+            if (
+                Number(statusData.limit) !== limit ||
+                Number(statusData.window_seconds) !== windowSeconds ||
+                statusData.algorithm !== algorithm
+            ) {
+                throw new Error(
+                    "Configuration mismatch. API returned: " +
+                    JSON.stringify(statusData)
+                );
+            }
+
+
+            // STEP 4: Send concurrent requests
+            message.textContent =
+                "Step 4: Sending " + total + " concurrent requests...";
+
+            const startTime = performance.now();
+
+            const tasks = Array.from(
+                { length: total },
+                async () => {
+                    try {
+                        const response = await fetch("/api/data", {
+                            method: "GET",
+                            headers: {
+                                "X-API-Key": userKey
+                            }
+                        });
+
+                        const body = await readResponse(response);
+
+                        return {
+                            status: response.status,
+                            body: body
+                        };
+
+                    } catch (error) {
+                        return {
+                            status: "NETWORK_ERROR",
+                            body: { detail: error.message }
+                        };
+                    }
+                }
+            );
+
+            const results = await Promise.all(tasks);
+
+            const endTime = performance.now();
+            const executionTime = (endTime - startTime).toFixed(2);
+
+
+            // STEP 5: Count response statuses
+            const statusCounts = {};
+
+            results.forEach(result => {
+                const status = result.status;
+
+                statusCounts[status] =
+                    (statusCounts[status] || 0) + 1;
+            });
+
+            const successful = statusCounts[200] || 0;
+            const rejected = statusCounts[429] || 0;
+            const other = total - successful - rejected;
+
+
+            // Find one unexpected response for debugging
+            const failedResult = results.find(
+                result => result.status !== 200 &&
+                          result.status !== 429
+            );
+
+            let errorDetails = "None";
+
+            if (failedResult) {
+                errorDetails = JSON.stringify(failedResult.body);
+            }
+
+
+            // STEP 6: Update dashboard statistics
+            document.getElementById("totalResult").textContent = total;
+
+            document.getElementById("successResult").textContent =
+                successful;
+
+            document.getElementById("rejectedResult").textContent =
+                rejected;
+
+            document.getElementById("timeResult").textContent =
+                executionTime + " ms";
+
+
+            // Update progress bars
+            document.getElementById("successBar").style.width =
+                (successful / total * 100) + "%";
+
+            document.getElementById("rejectedBar").style.width =
+                (rejected / total * 100) + "%";
+
+
+            // Display final report
+            document.getElementById("summary").textContent =
+                "User ID: " + userId +
+                "\nAlgorithm: " + algorithm +
+                "\nConfigured Limit: " + limit +
+                "\nWindow: " + windowSeconds + " seconds" +
+                "\n\nSuccessful (200): " + successful +
+                "\nRejected (429): " + rejected +
+                "\nOther responses: " + other +
+                "\n\nStatus Breakdown: " +
+                JSON.stringify(statusCounts) +
+                "\n\nUnexpected Response: " + errorDetails +
+                "\n\nExecution Time: " + executionTime + " ms";
+
+
+            message.textContent = "Concurrency test completed!";
+
+        } catch (error) {
+
+            message.textContent = "Error: " + error.message;
+
+            document.getElementById("summary").textContent =
+                "Test could not be completed.\n\n" +
+                error.message;
+
+        } finally {
+
+            button.disabled = false;
+            button.textContent = "Run Concurrency Test";
+
+        }
+    }
+
+</script>
+
+</body>
+</html>
